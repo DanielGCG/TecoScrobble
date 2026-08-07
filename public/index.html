@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BotecoScrobble</title>
+    <link rel="stylesheet" href="/style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+    <div id="dashboard">
+        <!-- Controles/Filtros -->
+        <div class="window controls">
+            <div class="window-header">Filtros de Estatísticas</div>
+            <div class="window-content filters-bar" style="padding: 10px">
+                <div class="filter-group">
+                    <label for="periodFilter">Período:</label>
+                    <select id="periodFilter">
+                        <option value="7day" selected>Últimos 7 dias</option>
+                        <option value="1month">Último mês</option>
+                        <option value="3month">Últimos 3 meses</option>
+                        <option value="6month">Últimos 6 meses</option>
+                        <option value="12month">Último ano</option>
+                        <option value="overall">Todo o Histórico</option>
+                    </select>
+                </div>
+                <div class="filter-group">
+                    <label for="userFilter">Usuário:</label>
+                    <select id="userFilter">
+                        <option value="group" selected>Comunidade (Todos)</option>
+                        <!-- Usuários populados dinamicamente se necessário -->
+                    </select>
+                </div>
+                <button id="btnRefresh">Atualizar</button>
+                <div id="loadingIndicator" class="loading" style="display: none;">Carregando...</div>
+            </div>
+        </div>
+
+        <div id="errorMsg" class="window error-window" style="display: none;">
+            <div class="window-header">Erro</div>
+            <div class="window-content">Você precisa estar logado no site do Teco para ver os dados.</div>
+        </div>
+
+        <div class="grid-container" id="contentArea">
+            <!-- Gráfico de Barras: Gêneros -->
+            <div class="window">
+                <div class="window-header">Top Gêneros</div>
+                <div class="window-content chart-container">
+                    <canvas id="genresChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Lista: Top Artistas -->
+            <div class="window">
+                <div class="window-header">Top Artistas</div>
+                <div class="window-content list-container" id="topArtistsList">
+                    <div class="empty-state">Sem dados para exibir.</div>
+                </div>
+            </div>
+            
+            <!-- Lista: Top Músicas (Ocupa 2 colunas se houver espaço) -->
+            <div class="window full-width">
+                <div class="window-header">Top Músicas</div>
+                <div class="window-content list-container tracks-grid" id="topTracksList">
+                    <div class="empty-state">Sem dados para exibir.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/app.js"></script>
+</body>
+</html>
