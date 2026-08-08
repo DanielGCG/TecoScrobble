@@ -51,7 +51,7 @@ const TTL_LAST_TRACK_MS = 15 * 1000; // 15s
 const weeklyTopTrackCache = new Map();
 const TTL_WEEKLY_TRACK_MS = 60 * 60 * 1000; // 1h
 
-router.get('/data', requireAuth, async (req, res) => {
+router.get('/data', async (req, res) => {
     try {
         const activeUsers = await getValidLastFmUsers();
         

@@ -54,7 +54,7 @@ const UserSession = sequelizeTeco.define('UserSession', {
 User.hasMany(UserSession, { foreignKey: 'userId' });
 UserSession.belongsTo(User, { foreignKey: 'userId' });
 
-// --- MODELS BOTECOSCROBBLE ---
+// --- MODELS TECOSCROBBLE ---
 
 const Artist = sequelize.define('Artist', {
     id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
@@ -124,7 +124,7 @@ const syncDb = async () => {
     try {
         await sequelize.authenticate();
         await sequelizeTeco.authenticate();
-        console.log('[DB] Conectado aos bancos BotecoScrobble e Teco.');
+        console.log('[DB] Conectado aos bancos TecoScrobble e Teco.');
         await sequelize.sync(); // Cria as tabelas se não existirem
         console.log('[DB] Tabelas sincronizadas.');
     } catch (error) {

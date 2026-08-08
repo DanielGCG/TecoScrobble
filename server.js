@@ -7,7 +7,7 @@ const apiRoutes = require('./api/routes');
 const syncWorker = require('./services/syncWorker');
 
 const app = express();
-const PORT = process.env.PORT || 4000;
+const PORT = process.env.PORT || 4001;
 
 app.use(cors({
     origin: true,
@@ -20,11 +20,11 @@ app.use(express.static('public'));
 
 app.use('/api', apiRoutes);
 
-app.get('/health', (req, res) => res.send('BotecoScrobble is running.'));
+app.get('/health', (req, res) => res.send('TecoScrobble is running.'));
 
 syncDb().then(() => {
     app.listen(PORT, () => {
-        console.log(`[Server] BotecoScrobble rodando na porta ${PORT}`);
+        console.log(`[Server] TecoScrobble rodando na porta ${PORT}`);
         
         // Inicia o worker de sincronização invisível no background
         syncWorker.start();

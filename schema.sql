@@ -1,5 +1,5 @@
-CREATE DATABASE IF NOT EXISTS botecoscrobble CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE botecoscrobble;
+CREATE DATABASE IF NOT EXISTS tecoscrobble CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE tecoscrobble;
 
 -- As tabelas serão criadas automaticamente pelo Sequelize via db.sync()
 
