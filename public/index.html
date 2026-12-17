@@ -3,71 +3,165 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TecoScrobble</title>
+    <title>BotecoScrobble</title>
     <link rel="stylesheet" href="/style.css">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+    <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+    <script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
 </head>
 <body>
     <div id="dashboard">
         <!-- Controles/Filtros -->
-        <div class="window controls">
-            <div class="window-header">Filtros de Estatísticas</div>
-            <div class="window-content filters-bar" style="padding: 10px">
-                <div class="filter-group">
-                    <label for="periodFilter">Período:</label>
-                    <select id="periodFilter">
-                        <option value="7day" selected>Últimos 7 dias</option>
-                        <option value="1month">Último mês</option>
-                        <option value="3month">Últimos 3 meses</option>
-                        <option value="6month">Últimos 6 meses</option>
-                        <option value="12month">Último ano</option>
-                        <option value="overall">Todo o Histórico</option>
-                    </select>
+        <div class="window">
+            <div class="window-header">
+                <span>Filtros</span>
+                <a href="https://boteco.net.br" class="header-link"><button type="button">← Voltar ao Boteco.net.br</button></a>
+            </div>
+            <div class="window-content filters-bar">
+                <!-- Linha 1: Intervalo de Tempo -->
+                <div class="filter-row">
+                    <div class="filter-group">
+                        <span class="filter-label">Período:</span>
+                        <div class="preset-buttons" id="periodPresets" role="group" aria-label="Intervalos predefinidos">
+                            <button type="button" class="preset-btn" data-period="24h">24h</button>
+                            <button type="button" class="preset-btn is-active" data-period="7day">7 dias</button>
+                            <button type="button" class="preset-btn" data-period="1month">1 mês</button>
+                            <button type="button" class="preset-btn" data-period="3month">3 meses</button>
+                            <button type="button" class="preset-btn" data-period="6month">6 meses</button>
+                            <button type="button" class="preset-btn" data-period="12month">1 ano</button>
+                            <button type="button" class="preset-btn" data-period="overall">Tudo</button>
+                        </div>
+                    </div>
+
+                    <div class="filter-group custom-date-group">
+                        <label for="startDate" class="filter-label">De:</label>
+                        <input type="date" id="startDate" class="date-input">
+                        <label for="endDate" class="filter-label">Até:</label>
+                        <input type="date" id="endDate" class="date-input">
+                    </div>
+
+                    <div class="filter-actions">
+                        <button type="button" id="btnRefresh">Atualizar</button>
+                    </div>
                 </div>
-                <div class="filter-group">
-                    <label for="userFilter">Usuário:</label>
-                    <select id="userFilter">
-                        <option value="group" selected>Comunidade (Todos)</option>
-                        <!-- Usuários populados dinamicamente se necessário -->
-                    </select>
+
+                <!-- Linha 2: Seleção Múltipla de Usuários -->
+                <div class="filter-row users-row">
+                    <div class="users-header">
+                        <span class="filter-label">Usuários <span id="userCountBadge" class="user-count-badge">(Todos)</span>:</span>
+                        <div class="users-quick-actions">
+                            <button type="button" id="btnSelectAllUsers" class="btn-sm">Todos</button>
+                            <button type="button" id="btnClearUsers" class="btn-sm">Limpar</button>
+                        </div>
+                    </div>
+                    <div id="userCheckboxes" class="user-checkboxes">
+                        <span class="empty-inline">Carregando usuários...</span>
+                    </div>
                 </div>
-                <button id="btnRefresh">Atualizar</button>
-                <div id="loadingIndicator" class="loading" style="display: none;">Carregando...</div>
             </div>
         </div>
 
         <div id="errorMsg" class="window error-window" style="display: none;">
             <div class="window-header">Erro</div>
-            <div class="window-content">Você precisa estar logado no site do Teco para ver os dados.</div>
+            <div class="window-content">Você precisa estar logado no site do Boteco para ver os dados.</div>
         </div>
 
-        <div class="grid-container" id="contentArea">
-            <!-- Gráfico de Barras: Gêneros -->
-            <div class="window">
-                <div class="window-header">Top Gêneros</div>
-                <div class="window-content chart-container">
-                    <canvas id="genresChart"></canvas>
+        <div class="dashboard-content" id="contentArea">
+            <!-- Indicadores de Resumo -->
+            <div class="kpi-row">
+                <div class="window">
+                    <div class="window-header">Total de Scrobbles</div>
+                    <div class="window-content kpi-value" id="kpiTotalScrobbles">0</div>
+                </div>
+                <div class="window">
+                    <div class="window-header">Músicas Diferentes</div>
+                    <div class="window-content kpi-value" id="kpiTotalTracks">0</div>
+                </div>
+                <div class="window">
+                    <div class="window-header">Artistas Diferentes</div>
+                    <div class="window-content kpi-value" id="kpiTotalArtists">0</div>
+                </div>
+                <div class="window">
+                    <div class="window-header">Total de Minutos</div>
+                    <div class="window-content kpi-value" id="kpiTotalMinutes">0</div>
                 </div>
             </div>
 
-            <!-- Lista: Top Artistas -->
-            <div class="window">
-                <div class="window-header">Top Artistas</div>
-                <div class="window-content list-container" id="topArtistsList">
-                    <div class="empty-state">Sem dados para exibir.</div>
+            <!-- Linha 1: Proporção (Rosca) + Atividade 24h (Polar) + Evolução (Ondas) -->
+            <div class="charts-row">
+                <div class="window">
+                    <div class="window-header">Proporção de Gêneros</div>
+                    <div class="window-content chart-container">
+                        <canvas id="genresChart"></canvas>
+                    </div>
+                </div>
+
+                <div class="window">
+                    <div class="window-header">Atividade por Hora (24h)</div>
+                    <div class="window-content chart-container">
+                        <canvas id="hourlyChart"></canvas>
+                    </div>
+                </div>
+
+                <div class="window">
+                    <div class="window-header">
+                        <span>Evolução de Gêneros</span>
+                        <div class="chart-controls">
+                            <select id="granularitySelect" class="select-xs" title="Agrupamento temporal">
+                                <option value="auto" selected>Auto</option>
+                                <option value="day">Dia</option>
+                                <option value="week">Semana</option>
+                                <option value="month">Mês</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="window-content chart-container">
+                        <canvas id="genreTimelineChart"></canvas>
+                    </div>
                 </div>
             </div>
-            
-            <!-- Lista: Top Músicas (Ocupa 2 colunas se houver espaço) -->
-            <div class="window full-width">
-                <div class="window-header">Top Músicas</div>
-                <div class="window-content list-container tracks-grid" id="topTracksList">
-                    <div class="empty-state">Sem dados para exibir.</div>
+
+            <!-- Linha 2: Top 20 Artistas, Álbuns e Músicas lado a lado -->
+            <div class="top-lists-row">
+                <div class="window">
+                    <div class="window-header">Top 20 Artistas</div>
+                    <div class="window-content list-container" id="topArtistsList">
+                        <div class="empty-state">Sem dados para exibir.</div>
+                    </div>
+                </div>
+
+                <div class="window">
+                    <div class="window-header">Top 20 Álbuns</div>
+                    <div class="window-content list-container" id="topAlbumsList">
+                        <div class="empty-state">Sem dados para exibir.</div>
+                    </div>
+                </div>
+
+                <div class="window">
+                    <div class="window-header">Top 20 Músicas</div>
+                    <div class="window-content list-container" id="topTracksList">
+                        <div class="empty-state">Sem dados para exibir.</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Linha 3: Mapa por País dos Artistas -->
+            <div class="window">
+                <div class="window-header">
+                    <span>Mapa por País</span>
+                    <div class="chart-controls">
+                        <button type="button" id="btnMapZoomIn" class="btn-sm" title="Aproximar">+</button>
+                        <button type="button" id="btnMapZoomOut" class="btn-sm" title="Afastar">−</button>
+                        <button type="button" id="btnMapReset" class="btn-sm" title="Resetar zoom">Reset</button>
+                    </div>
+                </div>
+                <div class="window-content map-container">
+                    <div id="worldMapChart" class="world-map-stage"></div>
                 </div>
             </div>
         </div>
     </div>
 
-    <script src="/app.js"></script>
+    <script type="module" src="/js/principal.js"></script>
 </body>
 </html>
