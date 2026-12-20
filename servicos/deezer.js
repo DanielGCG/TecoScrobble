@@ -1,129 +1,93 @@
 const axios = require('axios');
 const { criarCacheTtl } = require('./cache');
+const { criarLimitador, comRetry, normalizarChave, extrairAno } = require('./rateLimiter');
 
-const DEEZER_TIMEOUT_MS = 8000;
-const HASH_ARTISTA_VAZIO = 'd41d8cd98f00b204e9800998ecf8427e';
-
-const cacheGeneroAlbum = criarCacheTtl(24 * 60 * 60 * 1000, 500);
+const TIMEOUT_MS = 8000;
+const HASH_VAZIO = 'd41d8cd98f00b204e9800998ecf8427e';
+const limitador = criarLimitador({ concorrencia: 5, maxPorJanela: 40, janelaMs: 5000 });
+const cacheAlbum = criarCacheTtl(24 * 60 * 60 * 1000, 1000);
 const cachePreview = criarCacheTtl(15 * 60 * 1000, 500);
 
-// Interface pública
+const imagem = (obj, pref) => obj?.[`${pref}_medium`] || obj?.[`${pref}_big`] || obj?.[`${pref}_small`] || null;
+
+const requisitar = (url, prioridade = 'normal') => comRetry(
+    limitador,
+    async (signal) => {
+        const res = await axios.get(url, { timeout: TIMEOUT_MS, signal });
+        const err = res.data?.error;
+        if (err?.code === 4 || err?.code === 700) {
+            limitador.pausarPor(2500);
+            throw Object.assign(new Error(`Deezer cota (${err.code})`), { retryable: true });
+        }
+        return err?.code === 800 ? { data: {} } : res;
+    },
+    { prioridade, aoErro: (e, s) => { if (s === 429) limitador.pausarPor(3000); return e.retryable; } }
+);
+
+async function buscar(tipo, query, limite = 1, prioridade = 'normal') {
+    const res = await requisitar(`https://api.deezer.com/search/${tipo}?q=${encodeURIComponent(query)}&limit=${limite}`, prioridade);
+    return Array.isArray(res.data?.data) ? res.data.data : [];
+}
+
+async function obterDetalhesAlbum(albumId, prioridade = 'normal') {
+    if (!albumId) return { genre: null, release_year: null };
+    const hit = cacheAlbum.obter(albumId);
+    if (hit !== undefined) return hit;
+    const { data } = await requisitar(`https://api.deezer.com/album/${albumId}`, prioridade);
+    const detalhes = {
+        genre: data?.genres?.data?.[0]?.name?.trim()?.slice(0, 64) || null,
+        release_year: extrairAno(data?.release_date)
+    };
+    cacheAlbum.definir(albumId, detalhes);
+    return detalhes;
+}
+
+async function obterFotoArtista(nome) {
+    const [artista] = await buscar('artist', nome, 1);
+    const foto = imagem(artista, 'picture');
+    return foto && !foto.includes(HASH_VAZIO) ? foto : null;
+}
+
+async function obterInfoAlbum(artista, titulo) {
+    const [album] = await buscar('album', `artist:"${artista}" album:"${titulo}"`, 1);
+    if (!album) return { cover_url: null, genre: null, release_year: null };
+    const detalhes = await obterDetalhesAlbum(album.id);
+    return { cover_url: imagem(album, 'cover'), ...detalhes };
+}
+
+async function obterInfoFaixa(artista, faixa, { prioridade = 'normal', incluirDetalhesAlbum = false } = {}) {
+    const lista = await buscar('track', `artist:"${artista}" track:"${faixa}"`, 3, prioridade);
+    if (!lista.length) return { preview_url: null, image_url: null, genre: null, release_year: null };
+    const alvo = normalizarChave(artista);
+    const item = lista.find(t => normalizarChave(t.artist?.name) === alvo) || lista[0];
+    const detalhes = incluirDetalhesAlbum ? await obterDetalhesAlbum(item.album?.id, prioridade) : { genre: null, release_year: null };
+    return { preview_url: item.preview || null, image_url: imagem(item.album, 'cover'), ...detalhes };
+}
 
 async function obterPreviewFaixa(artista, faixa) {
     if (!artista || !faixa) return null;
     const chave = `${artista.toLowerCase()}:::${faixa.toLowerCase()}`;
-    const emCache = cachePreview.obter(chave);
-    if (emCache !== undefined) return emCache;
-
-    const info = await obterInfoFaixa(artista, faixa);
-    const preview = info.preview_url || null;
-    cachePreview.definir(chave, preview);
-    return preview;
+    const hit = cachePreview.obter(chave);
+    if (hit !== undefined) return hit;
+    try {
+        const { preview_url } = await obterInfoFaixa(artista, faixa, { prioridade: 'alta' });
+        cachePreview.definir(chave, preview_url);
+        return preview_url;
+    } catch {
+        return null;
+    }
 }
 
-async function anexarPreviews(faixas, campoNome = 'track') {
-    await Promise.all(
-        faixas.map(async (item) => {
-            item.preview = await obterPreviewFaixa(item.artist, item[campoNome]);
-        })
-    );
+async function anexarPreviews(faixas, campo = 'track') {
+    await Promise.all(faixas.map(async (f) => { f.preview = await obterPreviewFaixa(f.artist, f[campo]); }));
     return faixas;
 }
 
-async function obterFotoArtista(nomeArtista) {
-    try {
-        const resultados = await buscarNoDeezer('artist', nomeArtista, null, 1);
-        const artista = resultados[0];
-        if (!artista) return null;
-        const foto = artista.picture_medium || artista.picture_big || artista.picture_small || null;
-        return foto && !foto.includes(HASH_ARTISTA_VAZIO) ? foto : null;
-    } catch (erro) {
-        console.error(`[Deezer] Erro ao buscar foto do artista ${nomeArtista}:`, erro.message);
-        return null;
-    }
-}
-
-async function obterInfoAlbum(nomeArtista, tituloAlbum) {
-    try {
-        const resultados = await buscarNoDeezer(
-            'album',
-            `artist:"${nomeArtista}" album:"${tituloAlbum}"`,
-            `${nomeArtista} ${tituloAlbum}`,
-            1
-        );
-        const album = resultados[0];
-        if (!album) return { cover_url: null, album_id: null, genre: null };
-
-        const cover_url = album.cover_medium || album.cover_big || album.cover_small || null;
-        const genre = album.id ? await obterGeneroAlbum(album.id) : null;
-        return { cover_url, album_id: album.id || null, genre };
-    } catch (erro) {
-        console.error(`[Deezer] Erro ao buscar álbum ${tituloAlbum}:`, erro.message);
-        return { cover_url: null, album_id: null, genre: null };
-    }
-}
-
-async function obterInfoFaixa(nomeArtista, nomeFaixa) {
-    try {
-        const resultados = await buscarNoDeezer(
-            'track',
-            `artist:"${nomeArtista}" track:"${nomeFaixa}"`,
-            `${nomeArtista} ${nomeFaixa}`,
-            3
-        );
-        if (resultados.length === 0) return { preview_url: null, image_url: null, album_id: null };
-
-        const faixa = resultados.find(t => t.artist.name.toLowerCase() === nomeArtista.toLowerCase()) || resultados[0];
-        const capa = faixa.album
-            ? (faixa.album.cover_medium || faixa.album.cover_big || faixa.album.cover_small)
-            : null;
-        return {
-            preview_url: faixa.preview || null,
-            image_url: capa,
-            album_id: faixa.album?.id || null
-        };
-    } catch (erro) {
-        console.error(`[Deezer] Erro ao buscar faixa ${nomeFaixa} de ${nomeArtista}:`, erro.message);
-        return { preview_url: null, image_url: null, album_id: null };
-    }
-}
-
-async function obterGeneroAlbum(albumId) {
-    if (!albumId) return null;
-    const emCache = cacheGeneroAlbum.obter(albumId);
-    if (emCache !== undefined) return emCache;
-
-    try {
-        const res = await axios.get(`https://api.deezer.com/album/${albumId}`, { timeout: DEEZER_TIMEOUT_MS });
-        const genero = res.data?.genres?.data?.[0]?.name?.trim()?.slice(0, 64) || null;
-        cacheGeneroAlbum.definir(albumId, genero);
-        return genero;
-    } catch (erro) {
-        return null;
-    }
-}
-
-// Helper interno
-
-async function buscarNoDeezer(tipo, consultaExata, consultaAmpla, limite = 1) {
-    let res = await axios.get(
-        `https://api.deezer.com/search/${tipo}?q=${encodeURIComponent(consultaExata)}&limit=${limite}`,
-        { timeout: DEEZER_TIMEOUT_MS }
-    );
-    if (!res.data?.data?.length && consultaAmpla) {
-        res = await axios.get(
-            `https://api.deezer.com/search/${tipo}?q=${encodeURIComponent(consultaAmpla)}&limit=${limite}`,
-            { timeout: DEEZER_TIMEOUT_MS }
-        );
-    }
-    return res.data?.data || [];
-}
-
 module.exports = {
+    cancelarRequisicoesPendentes: limitador.cancelarPendentes,
     obterPreviewFaixa,
     anexarPreviews,
     obterFotoArtista,
     obterInfoAlbum,
-    obterInfoFaixa,
-    obterGeneroAlbum
+    obterInfoFaixa
 };

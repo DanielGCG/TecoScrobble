@@ -41,7 +41,7 @@ export function renderizarListaTop(idContainer, itens, opcoes) {
                     <div class="item-title" title="${titulo}">${titulo}</div>
                     ${htmlSubtitulo}
                 </div>
-                <div class="item-count">${item.playcount} plays</div>
+                <div class="item-count">${item.playcount} scrobbles</div>
             </div>
         `;
     }).join('');

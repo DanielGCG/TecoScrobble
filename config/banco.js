@@ -37,9 +37,34 @@ async function conectarBancos() {
     try {
         await sequelize.authenticate();
         await sequelizeBoteco.authenticate();
+        await garantirMigracaoSchema();
         console.log('[DB] Conectado aos bancos BotecoScrobble e Boteco.');
     } catch (erro) {
         console.error('[DB] Erro ao conectar:', erro);
+    }
+}
+
+async function garantirMigracaoSchema() {
+    const colunas = [
+        { tabela: 'sb_artists', coluna: 'country_synced_at', definicao: 'DATETIME NULL AFTER `metadata_synced_at`' },
+        { tabela: 'sb_albums', coluna: 'release_year', definicao: 'SMALLINT NULL AFTER `caa_release_mbid`', posMigracao: 'UPDATE sb_albums SET cover_synced_at = NULL WHERE release_year IS NULL' },
+        { tabela: 'sb_albums', coluna: 'genre', definicao: 'VARCHAR(64) NULL AFTER `release_year`' },
+        { tabela: 'sb_tracks', coluna: 'release_year', definicao: 'SMALLINT NULL AFTER `duration_ms`', posMigracao: 'UPDATE sb_tracks SET metadata_synced_at = NULL WHERE recording_mbid IS NOT NULL AND release_year IS NULL' }
+    ];
+
+    const [existentes] = await sequelize.query(`
+        SELECT TABLE_NAME AS tabela, COLUMN_NAME AS coluna
+        FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME IN ('sb_artists', 'sb_albums', 'sb_tracks')
+    `);
+    const conjunto = new Set(existentes.map(r => `${r.tabela}.${r.coluna}`));
+
+    for (const item of colunas) {
+        if (conjunto.has(`${item.tabela}.${item.coluna}`)) continue;
+        await sequelize.query(`ALTER TABLE \`${item.tabela}\` ADD COLUMN \`${item.coluna}\` ${item.definicao}`);
+        if (item.posMigracao) await sequelize.query(item.posMigracao);
+        console.log(`[DB] Migração aplicada: ${item.tabela}.${item.coluna}`);
     }
 }
 
@@ -114,6 +139,7 @@ const Artist = sequelize.define('Artist', {
     tags: { type: DataTypes.TEXT, allowNull: true },
     image_url: { type: DataTypes.STRING(512), allowNull: true },
     metadata_synced_at: { type: DataTypes.DATE, allowNull: true },
+    country_synced_at: { type: DataTypes.DATE, allowNull: true },
     image_synced_at: { type: DataTypes.DATE, allowNull: true }
 }, {
     tableName: 'sb_artists',
@@ -128,6 +154,8 @@ const Album = sequelize.define('Album', {
     release_group_mbid: { type: DataTypes.CHAR(36), allowNull: true },
     caa_id: { type: DataTypes.BIGINT, allowNull: true },
     caa_release_mbid: { type: DataTypes.CHAR(36), allowNull: true },
+    release_year: { type: DataTypes.SMALLINT, allowNull: true },
+    genre: { type: DataTypes.STRING(64), allowNull: true },
     cover_url: { type: DataTypes.STRING(512), allowNull: true },
     cover_synced_at: { type: DataTypes.DATE, allowNull: true }
 }, {
@@ -145,6 +173,7 @@ const Track = sequelize.define('Track', {
     recording_mbid: { type: DataTypes.CHAR(36), allowNull: true },
     recording_msid: { type: DataTypes.CHAR(36), allowNull: true },
     duration_ms: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
+    release_year: { type: DataTypes.SMALLINT, allowNull: true },
     genre: { type: DataTypes.STRING(64), allowNull: true },
     image_url: { type: DataTypes.STRING(512), allowNull: true },
     metadata_synced_at: { type: DataTypes.DATE, allowNull: true },
